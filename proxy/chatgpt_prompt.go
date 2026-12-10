@@ -124,6 +124,8 @@ func prepareChatGPTPrompt(req *http.Request, opts RelayOptions) (bool, error) {
 		if changed {
 			root["messages"], _ = json.Marshal(messages)
 		}
+	} else {
+		return true, errors.New("unsupported ChatGPT conversation schema")
 	}
 	if changed {
 		raw, err = json.Marshal(root)
