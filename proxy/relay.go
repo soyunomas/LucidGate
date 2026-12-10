@@ -191,6 +191,10 @@ func relayHTTPConnLease(localConn net.Conn, upstreamConn net.Conn, dial func() (
 			req.URL.Host = host
 			req.RequestURI = ""
 
+			if err := prepareH2RequestBody(req, exchangeOpts); err != nil {
+				closeRequestBody(req)
+				return err
+			}
 			resp, err := exchangeOpts.RoundTripH2(req)
 			if err != nil {
 				closeRequestBody(req)
@@ -923,6 +927,10 @@ func writeRequestStreaming(w io.Writer, req *http.Request, cap *bodyCapture, opt
 		}
 		return 0, dec, nil
 	}
+	handled, err := prepareChatGPTPrompt(req, opts)
+	if err != nil {
+		return 0, PolicyDecision{Blocked: true, MatchType: "chatgpt prompt", Value: "unsupported conversation payload"}, nil
+	}
 	body := io.Reader(req.Body)
 	var inspect *InspectReader
 	var activeFilter FilterEngine
@@ -935,7 +943,7 @@ func writeRequestStreaming(w io.Writer, req *http.Request, cap *bodyCapture, opt
 	}
 
 	var reqSubInspect *InspectReader
-	if !bypassFilters && opts.RequestSubstitutionFilter != nil && opts.RequestSubstitutionFilter.HasRules() {
+	if !handled && !bypassFilters && opts.RequestSubstitutionFilter != nil && opts.RequestSubstitutionFilter.HasRules() {
 		if shouldSubstituteRequest(req) {
 			if !req.ProtoAtLeast(1, 1) {
 				RequestSubstitutionSkippedTotal.WithLabelValues("framing").Inc()
