@@ -1776,7 +1776,11 @@ func (s *Server) handleHTTPSStream(w http.ResponseWriter, r *http.Request, conne
 	reusable = err == nil && !decision.Blocked && !resp.Close && lease.reader.Buffered() == 0
 }
 
-func (s *Server) handleHTTPSStreamH2Upstream(w http.ResponseWriter, req *http.Request, host, xid string, opts RelayOptions) {
+func prepareH2RequestBody(req *http.Request, opts RelayOptions) error {
+	handled, err := prepareChatGPTPrompt(req, opts)
+	if err != nil {
+		return err
+	}
 	if req.Body != nil {
 		body := io.Reader(req.Body)
 		var inspect *InspectReader
@@ -1789,7 +1793,7 @@ func (s *Server) handleHTTPSStreamH2Upstream(w http.ResponseWriter, req *http.Re
 			body = inspect
 		}
 
-		if !bypassFilters && opts.RequestSubstitutionFilter != nil && opts.RequestSubstitutionFilter.HasRules() {
+		if !handled && !bypassFilters && opts.RequestSubstitutionFilter != nil && opts.RequestSubstitutionFilter.HasRules() {
 			if shouldSubstituteRequest(req) {
 				if req.ProtoAtLeast(1, 1) {
 					subEngine := opts.RequestSubstitutionFilter.NewFilter()
@@ -1826,6 +1830,16 @@ func (s *Server) handleHTTPSStreamH2Upstream(w http.ResponseWriter, req *http.Re
 				},
 			}
 		}
+	}
+
+	return nil
+}
+
+func (s *Server) handleHTTPSStreamH2Upstream(w http.ResponseWriter, req *http.Request, host, xid string, opts RelayOptions) {
+	if err := prepareH2RequestBody(req, opts); err != nil {
+		closeRequestBody(req)
+		writeBlockPage(w, http.StatusForbidden, "Access denied", "LucidGate could not safely process the request.")
+		return
 	}
 
 	resp, err := s.roundTripH2(req, host)
